@@ -2,5 +2,6 @@ scikit-learn
 pandas
 numpy
 requests
-catboost==1.2.0
+catboost
 Flask
+gunicorn
