@@ -1,0 +1,274 @@
+:root {
+	--gap: 10px;
+	--card-bg: #fff;
+	--muted: #666;
+}
+* {
+	box-sizing: border-box;
+	font-family:
+		Inter,
+		Segoe UI,
+		Roboto,
+		Arial,
+		sans-serif;
+}
+body {
+	background: #f6f7fb;
+	color: #111;
+	margin: 0;
+	padding: 24px;
+}
+main {
+	max-width: 1100px;
+	margin: 0 auto;
+}
+h1 {
+	margin: 0 0 12px;
+	font-size: 20px;
+}
+.controls {
+	background: #fff;
+	padding: 16px;
+	border-radius: 8px;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+.control-row {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	margin-bottom: 12px;
+}
+.control-row label {
+	width: 120px;
+	font-weight: 600;
+}
+.hero-select {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+.hero-select img {
+	width: 56px;
+	height: 32px;
+	object-fit: contain;
+	border-radius: 4px;
+	background: #f2f3f5;
+	padding: 4px;
+}
+select,
+input {
+	padding: 8px;
+	border: 1px solid #e1e4ea;
+	border-radius: 6px;
+}
+.grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.item-card {
+	width: 72px;
+	padding: 6px;
+	background: var(--card-bg);
+	border-radius: 8px;
+	text-align: center;
+	border: 1px solid #eee;
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+}
+.item-card img {
+	width: 36px;
+	height: 20px;
+	object-fit: contain;
+}
+.item-card .name {
+	font-size: 11px;
+	color: var(--muted);
+	min-height: 24px;
+}
+.item-card.selected {
+	box-shadow: 0 6px 18px rgba(33, 150, 243, 0.14);
+	border-color: #2196f3;
+}
+
+/* items footer, pagination and selected panel */
+.items-footer {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	margin-top: 8px;
+	justify-content: space-between;
+	width: 100%;
+}
+.pagination {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+#page-info {
+	min-width: 110px;
+	text-align: center;
+}
+.small-info {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.selected-panel {
+	margin-top: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.selected-items-panel {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.selected-chip {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 6px 8px;
+	border-radius: 999px;
+	background: #f3f6fb;
+	border: 1px solid #e6eefc;
+	font-size: 13px;
+}
+.selected-chip img {
+	width: 28px;
+	height: 16px;
+	object-fit: contain;
+}
+.selected-chip .qty {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	margin-left: 8px;
+	background: #fff;
+	padding: 2px 6px;
+	border-radius: 6px;
+	border: 1px solid #e1e4ea;
+}
+.selected-chip button {
+	border: none;
+	background: transparent;
+	cursor: pointer;
+	padding: 2px 6px;
+	font-weight: 600;
+}
+
+/* badge on item cards showing count */
+.item-card {
+	position: relative;
+}
+.item-badge {
+	position: absolute;
+	top: 6px;
+	right: 8px;
+	background: #111;
+	color: #fff;
+	font-size: 11px;
+	padding: 2px 6px;
+	border-radius: 999px;
+}
+
+/* team slots */
+.slots {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-top: 6px;
+}
+.team-slot {
+	width: 36px;
+	height: 34px;
+	border-radius: 6px;
+	background: #fafafa;
+	border: 1px dashed #e1e4ea;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	position: relative;
+}
+.team-slot img {
+	width: 28px;
+	height: 18px;
+	object-fit: contain;
+	opacity: 0.3;
+}
+.team-slot.filled img {
+	opacity: 1;
+}
+.slot-input {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 36px;
+	width: 160px;
+	padding: 6px;
+	border-radius: 6px;
+	border: 1px solid #e1e4ea;
+	background: #fff;
+	z-index: 10;
+}
+.team-member .remove-btn {
+	margin-left: 6px;
+}
+
+.team-row {
+	justify-content: space-between;
+}
+.team-member {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 6px;
+}
+.team-member img {
+	width: 28px;
+	height: 16px;
+	object-fit: contain;
+}
+.results {
+	margin-top: 16px;
+}
+.results-grid .item-card {
+	width: 120px;
+}
+button {
+	background: #2563eb;
+	color: #fff;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 0;
+	cursor: pointer;
+}
+button.secondary {
+	background: #f3f4f6;
+	color: #111;
+}
+footer {
+	margin-top: 12px;
+	color: #666;
+}
+
+.remove-btn {
+	display: inline-block;
+	visibility: visible;
+	opacity: 1;
+	color: #fff;
+	background-color: #dc3545;
+	border: none;
+	padding: 5px 10px;
+	cursor: pointer;
+	border-radius: 4px;
+}
+
+.remove-btn:hover {
+	background-color: #c82333;
+}
