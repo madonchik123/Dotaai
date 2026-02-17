@@ -16,8 +16,14 @@ except Exception:
 
 
 def load_data(path):
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"The file at {path} does not exist.")
+
     with open(path, 'rb') as f:
-        return pickle.load(f)
+        try:
+            return pickle.load(f)
+        except (EOFError, pickle.UnpicklingError):
+            raise ValueError(f"The file at {path} is either empty or corrupted.")
 
 
 def _pad_list_get(lst, idx, pad_value=0):
@@ -198,15 +204,15 @@ if __name__ == "__main__":
 
     # set training params
     if args.fast:
-        iterations = args.iterations or 200
-        early_stop = 30
-        lr = 0.12
+        iterations = args.iterations or 500  # Increase iterations for better training
+        early_stop = 50  # Allow more rounds before stopping early
+        lr = 0.1  # Slightly lower learning rate for stability
     else:
-        iterations = args.iterations or 300
-        early_stop = 50
-        lr = 0.08
+        iterations = args.iterations or 1000  # Higher iterations for thorough training
+        early_stop = 100  # Allow more patience for early stopping
+        lr = 0.05  # Lower learning rate for better convergence
 
-    thread_count = args.threads or os.cpu_count() or 4
+    thread_count = args.threads or os.cpu_count() or 8  # Use more threads for faster training
 
     print(f"Training: iterations={iterations}, early_stop={early_stop}, threads={thread_count}, use_gpu={args.use_gpu}")
     model = train_model(X, y, cat_feature_indices=encoders['cat_feature_indices'], iterations=iterations, learning_rate=lr, early_stopping_rounds=early_stop, thread_count=thread_count, use_gpu=args.use_gpu)

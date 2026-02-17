@@ -3,6 +3,7 @@ import json
 import os
 import time
 import pickle
+import argparse
 
 BASE_URL = "https://api.opendota.com/api"
 
@@ -58,30 +59,25 @@ def fetch_constants(resource):
             else:
                 return {}
 
-def collect_match_data():
+def collect_match_data(start_hero=0, end_hero=None, output_file='match_data_partial.pkl'):
     heroes = fetch_heroes()
     hero_map = {h['localized_name']: h['id'] for h in heroes}
     items = fetch_constants('items')
     item_map = {v['id']: v.get('dname', k) for k, v in items.items() if 'id' in v}
     item_name_to_id = {k: v['id'] for k, v in items.items() if 'id' in v}
-    
+
     # Save mappings
     save_data({'heroes': hero_map, 'items': item_map, 'item_name_to_id': item_name_to_id}, os.path.join('data', 'mappings.json'))
-    # Save full items constants
     save_data(items, os.path.join('data', 'items_constants.json'))
-    
-    data_path = os.path.join('data', 'match_data.pkl')
-    if os.path.exists(data_path):
-        with open(data_path, 'rb') as f:
-            data = pickle.load(f)
-        processed_matches = set((d['match_id'], d['hero_id']) for d in data)
-        print(f"Resuming from {len(data)} existing samples")
-    else:
-        data = []
-        processed_matches = set()
-    
+
+    data = []
+    processed_matches = set()
+
     total_heroes = len(heroes)
-    for idx, hero in enumerate(heroes, 1):
+    if end_hero is None:
+        end_hero = total_heroes
+
+    for idx, hero in enumerate(heroes[start_hero:end_hero], start=start_hero + 1):
         hero_id = hero['id']
         print(f"Processing hero {idx}/{total_heroes}: {hero['localized_name']}")
         matches = fetch_hero_matches(hero_id, 100)
@@ -100,11 +96,11 @@ def collect_match_data():
                     radiant = details['radiant_win']
                     player_radiant = player['isRadiant']
                     win = (radiant and player_radiant) or (not radiant and not player_radiant)
-                    
+
                     # Get allies and enemies slots
                     allies_slots = [p['player_slot'] for p in details['players'] if p['isRadiant'] == player_radiant and p['player_slot'] != player_slot]
                     enemies_slots = [p['player_slot'] for p in details['players'] if p['isRadiant'] != player_radiant]
-                    
+
                     # Collect all purchases
                     all_purchases = []
                     for p in details['players']:
@@ -116,23 +112,23 @@ def collect_match_data():
                                     'player_slot': p['player_slot']
                                 })
                     all_purchases.sort(key=lambda x: x['time'])
-                    
+
                     # Initialize current items
                     current_items = {p['player_slot']: [] for p in details['players']}
-                    
+
                     # Process purchases in order
                     for purchase in all_purchases:
                         slot = purchase['player_slot']
                         item_id = get_item_id(purchase['key'], item_name_to_id)
                         current_items[slot].append(item_id)
-                        
+
                         # If this purchase is for our hero, create a sample
                         if slot == player_slot:
                             hero_current_items = current_items[slot][:-1]  # items before this purchase
                             if purchase['time'] >= -120:  # Include early purchases including start buy and up to -120
                                 allies_current_items = [current_items[s] for s in allies_slots]
                                 enemies_current_items = [current_items[s] for s in enemies_slots]
-                                
+
                                 data.append({
                                     'match_id': match_id,
                                     'hero_id': hero_id,
@@ -151,9 +147,10 @@ def collect_match_data():
                 print(f"  Processed {match_counter}/100 matches for {hero['localized_name']} ({hero_samples} valid samples so far)")
             time.sleep(1)  # Faster rate limit
         print(f"Completed {hero['localized_name']}: {hero_samples} samples (Total data: {len(data)})")
-        # Save after each hero
-        save_data(data, data_path)
-    return data
+
+    # Save partial data
+    save_data(data, output_file)
+    print(f"Data saved to {output_file}")
 
 def save_data(data, path):
     if path.endswith('.json'):
@@ -164,6 +161,10 @@ def save_data(data, path):
             pickle.dump(data, f)
 
 if __name__ == "__main__":
-    data = collect_match_data()
-    save_data(data, os.path.join('data', 'match_data.pkl'))
-    print(f"Data collected: {len(data)} samples")
+    parser = argparse.ArgumentParser(description="Collect match data for a range of heroes.")
+    parser.add_argument('--start-hero', type=int, default=0, help="Start index of heroes to process.")
+    parser.add_argument('--end-hero', type=int, help="End index of heroes to process.")
+    parser.add_argument('--output-file', type=str, default='match_data_partial.pkl', help="Output file to save the data.")
+
+    args = parser.parse_args()
+    collect_match_data(start_hero=args.start_hero, end_hero=args.end_hero, output_file=args.output_file)
