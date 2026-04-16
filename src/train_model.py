@@ -1,221 +1,232 @@
+"""train_model.py — improved Dota 2 item recommendation model.
+
+Feature schema (matches build_analyzer.py and data_collector.py):
+  - hero_id                        (categorical)
+  - ally_hero_{0..3}               (4 allies, categorical)
+  - enemy_hero_{0..4}              (5 enemies, categorical)
+  - hero_item_{0..5}               (hero's 6 current items, categorical)
+  - ally_{i}_item_{j} i∈0..3 j∈0..5  (4 allies × 6 item slots, categorical)
+  - enemy_{i}_item_{j} i∈0..4 j∈0..5 (5 enemies × 6 item slots, categorical)
+  - time                           (float, normalised by /3600)
+
+Target: next_item (item ID)
+"""
+
 import os
 import pickle
 import joblib
 import numpy as np
 import pandas as pd
+from collections import Counter
 from sklearn.model_selection import train_test_split
 
-# optional backend: prefer CatBoost when available (handles categorical features very well)
 try:
     from catboost import CatBoostClassifier
     HAS_CATBOOST = True
 except Exception:
-    from sklearn.ensemble import RandomForestClassifier
-    CatBoostClassifier = None
     HAS_CATBOOST = False
 
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
 
-def load_data(path):
-    if not os.path.exists(path):
-        raise FileNotFoundError(f"The file at {path} does not exist.")
+# Converts raw game-time seconds into a normalised float feature.
+# A typical Dota 2 match lasts ~40 minutes (2 400 s); using 3 600 s (1 hour)
+# keeps the value in [0, ~0.67] for most games and > 1.0 only for very long ones.
+TIME_NORMALIZATION_FACTOR = 3600.0
 
-    with open(path, 'rb') as f:
-        try:
-            return pickle.load(f)
-        except (EOFError, pickle.UnpicklingError):
-            raise ValueError(f"The file at {path} is either empty or corrupted.")
+N_ALLIES = 4
+N_ENEMIES = 5
+N_ITEM_SLOTS = 6  # per player
 
 
-def _pad_list_get(lst, idx, pad_value=0):
-    try:
-        return lst[idx]
-    except Exception:
-        return pad_value
+# ---------------------------------------------------------------------------
+# Feature engineering
+# ---------------------------------------------------------------------------
+
+def _pad(lst, length, pad_value=0):
+    lst = list(lst) if lst else []
+    return (lst + [pad_value] * length)[:length]
+
+
+def _build_row(r):
+    """Convert one raw data dict into a flat feature list."""
+    hero_id = int(r.get('hero_id') or 0)
+    allies_heroes = _pad(r.get('allies_heroes') or [], N_ALLIES)
+    enemies_heroes = _pad(r.get('enemies_heroes') or [], N_ENEMIES)
+    hero_items = _pad(r.get('hero_items') or [], N_ITEM_SLOTS)
+
+    raw_ally_items = list(r.get('allies_items') or [])
+    raw_enemy_items = list(r.get('enemies_items') or [])
+    allies_items = [_pad(raw_ally_items[i] if i < len(raw_ally_items) else [], N_ITEM_SLOTS)
+                    for i in range(N_ALLIES)]
+    enemies_items = [_pad(raw_enemy_items[i] if i < len(raw_enemy_items) else [], N_ITEM_SLOTS)
+                     for i in range(N_ENEMIES)]
+
+    time_val = float(r.get('time') or 0) / TIME_NORMALIZATION_FACTOR
+
+    row = [hero_id]
+    row.extend(int(x or 0) for x in allies_heroes)
+    row.extend(int(x or 0) for x in enemies_heroes)
+    row.extend(int(x or 0) for x in hero_items)
+    for i in range(N_ALLIES):
+        row.extend(int(x or 0) for x in allies_items[i])
+    for i in range(N_ENEMIES):
+        row.extend(int(x or 0) for x in enemies_items[i])
+    row.append(time_val)
+    return row
+
+
+def _build_columns():
+    cols = ['hero_id']
+    cols += [f'ally_hero_{i}' for i in range(N_ALLIES)]
+    cols += [f'enemy_hero_{i}' for i in range(N_ENEMIES)]
+    cols += [f'hero_item_{j}' for j in range(N_ITEM_SLOTS)]
+    for i in range(N_ALLIES):
+        cols += [f'ally_{i}_item_{j}' for j in range(N_ITEM_SLOTS)]
+    for i in range(N_ENEMIES):
+        cols += [f'enemy_{i}_item_{j}' for j in range(N_ITEM_SLOTS)]
+    cols.append('time')
+    return cols
+
+
+COLUMNS = _build_columns()
+# All columns except 'time' are categorical integer IDs
+CAT_COLS = [c for c in COLUMNS if c != 'time']
+CAT_FEATURE_INDICES = [i for i, c in enumerate(COLUMNS) if c != 'time']
 
 
 def preprocess_data(data):
-    """Create a compact feature vector compatible with BuildAnalyzer.
-
-    Feature order (23 features):
-    - hero_id
-    - allies_hero_0, enemies_hero_0, allies_item_0_first, enemies_item_0_first
-    - ... (for 5 slots)
-    - current_first_item
-    - time (normalized)
-
-    Using low-dimensional categorical features (integers) keeps memory small and
-    lets CatBoost handle categories natively.
-    """
-    df = pd.DataFrame(data)
-
-    n = len(df)
-    rows = []
-    for _, r in df.iterrows():
-        hero_id = int(r.get('hero_id', 0) or 0)
-        allies_heroes = r.get('allies_heroes', []) or []
-        enemies_heroes = r.get('enemies_heroes', []) or []
-        allies_items = r.get('allies_items', []) or []
-        enemies_items = r.get('enemies_items', []) or []
-        hero_items = r.get('hero_items', []) or []
-
-        feat = [hero_id]
-        # 5 slots for allies/enemies
-        for i in range(5):
-            feat.append(int(_pad_list_get(allies_heroes, i, 0) or 0))
-            feat.append(int(_pad_list_get(enemies_heroes, i, 0) or 0))
-            # use first item id for that ally/enemy (0 if none)
-            ally_items_i = _pad_list_get(allies_items, i, []) or []
-            enemy_items_i = _pad_list_get(enemies_items, i, []) or []
-            feat.append(int(ally_items_i[0] if len(ally_items_i) > 0 else 0))
-            feat.append(int(enemy_items_i[0] if len(enemy_items_i) > 0 else 0))
-
-        # current hero's first item (0 if none)
-        feat.append(int(hero_items[0] if len(hero_items) > 0 else 0))
-
-        # time normalized
-        time_val = float(r.get('time', 0) or 0) / 3000.0
-        feat.append(time_val)
-
-        rows.append(feat)
-
-    # return a pandas DataFrame so CatBoost can detect categorical columns by dtype
-    X = pd.DataFrame(rows, columns=['hero_id'] +
-                                 [f'allies_hero_{i}' for i in range(5)] +
-                                 [f'enemies_hero_{i}' for i in range(5)] +
-                                 [f'allies_item_first_{i}' for i in range(5)] +
-                                 [f'enemies_item_first_{i}' for i in range(5)] +
-                                 ['current_first_item', 'time'])
-
-    # categorical columns -> categorical dtype (CatBoost recognizes this)
-    for col in X.columns[:-1]:
+    """Return (X: DataFrame, y: ndarray, encoders: dict)."""
+    rows = [_build_row(r) for r in data]
+    X = pd.DataFrame(rows, columns=COLUMNS)
+    for col in CAT_COLS:
         X[col] = X[col].astype('category')
     X['time'] = X['time'].astype('float32')
 
-    y = df['next_item'].values
-
-    # metadata for saving so runtime code can map inputs the same way
-    feature_order = list(X.columns)
+    y = np.array([int(r.get('next_item') or 0) for r in data])
 
     encoders = {
-        'feature_order': feature_order,
-        'cat_feature_indices': list(range(0, X.shape[1] - 1)),
+        'feature_order': COLUMNS,
+        'cat_feature_indices': CAT_FEATURE_INDICES,
     }
-
     return X, y, encoders
 
 
-def train_model(X, y, cat_feature_indices=None, iterations=300, learning_rate=0.08, early_stopping_rounds=50, thread_count=None, use_gpu=False):
-    """Train a model. Prefer CatBoost for categorical features; fall back to RandomForest.
+# ---------------------------------------------------------------------------
+# Model training
+# ---------------------------------------------------------------------------
 
-    Parameters:
-    - iterations: max boosting iterations (smaller => faster)
-    - early_stopping_rounds: stop early when validation doesn't improve
-    - thread_count: number of threads for CatBoost
-    - use_gpu: whether to request GPU (CatBoost only)
-    """
+def load_data(path):
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Data not found: {path}")
+    with open(path, 'rb') as f:
+        return pickle.load(f)
+
+
+def train_model(X, y, cat_feature_indices=None, iterations=500, learning_rate=0.06,
+                early_stopping_rounds=50, thread_count=None, use_gpu=False):
     if cat_feature_indices is None:
-        cat_feature_indices = list(range(X.shape[1] - 1))
+        cat_feature_indices = CAT_FEATURE_INDICES
 
     if HAS_CATBOOST:
-        cb_params = dict(
+        counts = Counter(y)
+        can_stratify = all(v >= 2 for v in counts.values())
+        if not can_stratify:
+            print('Warning: some classes have < 2 samples — skipping stratified split')
+
+        X_train, X_val, y_train, y_val = train_test_split(
+            X, y, test_size=0.12, random_state=42,
+            stratify=(y if can_stratify else None)
+        )
+
+        params = dict(
             iterations=iterations,
             learning_rate=learning_rate,
             depth=6,
             loss_function='MultiClass',
             random_seed=42,
-            verbose=100
+            verbose=100,
         )
         if thread_count:
-            cb_params['thread_count'] = thread_count
+            params['thread_count'] = thread_count
         if use_gpu:
-            cb_params['task_type'] = 'GPU'
+            params['task_type'] = 'GPU'
 
-        model = CatBoostClassifier(**cb_params)
-
-        # safe stratified split: only stratify when every class has >= 2 samples
-        from collections import Counter
-        counts = Counter(y)
-        can_stratify = all(v >= 2 for v in counts.values())
-        stratify_arg = y if can_stratify else None
-        if not can_stratify:
-            print('Warning: some classes have <2 samples — skipping stratified train/val split')
-
-        X_train, X_val, y_train, y_val = train_test_split(
-            X, y, test_size=0.12, random_state=42, stratify=stratify_arg
-        )
-
+        model = CatBoostClassifier(**params)
         model.fit(
-            X_train,
-            y_train,
+            X_train, y_train,
             eval_set=(X_val, y_val),
             cat_features=cat_feature_indices,
             use_best_model=True,
             early_stopping_rounds=early_stopping_rounds,
         )
         return model
-    else:
-        # fallback to a light RandomForest (still small memory footprint because X is low-dim)
-        from sklearn.ensemble import RandomForestClassifier
-        model = RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=thread_count or 1)
-        model.fit(X, y)
-        return model
+
+    # Fallback: RandomForest
+    from sklearn.ensemble import RandomForestClassifier
+    print('CatBoost not available — using RandomForestClassifier')
+    # Convert categories to integer codes for sklearn
+    X_enc = X.copy()
+    for col in X_enc.select_dtypes(['category']).columns:
+        X_enc[col] = X_enc[col].cat.codes
+    model = RandomForestClassifier(n_estimators=300, random_state=42,
+                                   n_jobs=thread_count or -1)
+    model.fit(X_enc, y)
+    return model
 
 
 def save_model(model, encoders, path, y=None):
-    # save model + encoders + explicit list of classes (item IDs)
-    if y is not None:
-        all_items = sorted(list(np.unique(y)))
-    else:
-        all_items = sorted(list(getattr(model, 'classes_', [])))
+    all_items = sorted(list(np.unique(y))) if y is not None else sorted(list(getattr(model, 'classes_', [])))
+    joblib.dump({'model': model, 'encoders': encoders, 'all_items': all_items}, path)
+    print(f"Model saved to {path}  ({len(all_items)} item classes)")
 
-    payload = {
-        'model': model,
-        'encoders': encoders,
-        'all_items': all_items
-    }
-    joblib.dump(payload, path)
 
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description='Train build recommendation model')
-    parser.add_argument('--fast', action='store_true', help='Use faster training settings (fewer iterations, early stop)')
-    parser.add_argument('--sample-size', type=int, default=None, help='Train on a random subset of this many samples')
-    parser.add_argument('--iterations', type=int, default=None, help='Max iterations for booster')
-    parser.add_argument('--threads', type=int, default=None, help='Number of threads to use')
-    parser.add_argument('--use-gpu', action='store_true', help='Try to use GPU with CatBoost')
+    parser = argparse.ArgumentParser(description='Train Dota 2 build recommendation model')
+    parser.add_argument('--data', type=str, default=os.path.join('data', 'match_data.pkl'))
+    parser.add_argument('--output', type=str, default=os.path.join('models', 'build_model.pkl'))
+    parser.add_argument('--fast', action='store_true', help='Faster training (fewer iterations)')
+    parser.add_argument('--sample-size', type=int, default=None)
+    parser.add_argument('--iterations', type=int, default=None)
+    parser.add_argument('--threads', type=int, default=None)
+    parser.add_argument('--use-gpu', action='store_true')
     args = parser.parse_args()
 
-    data_path = os.path.join('data', 'match_data.pkl')
-    if not os.path.exists(data_path):
-        print("Data not found. Run data_collector.py first.")
+    if not os.path.exists(args.data):
+        print(f"Data not found at {args.data}. Run data_collector.py first.")
         exit(1)
 
-    data = load_data(data_path)
+    data = load_data(args.data)
+    print(f"Loaded {len(data)} samples from {args.data}")
 
-    # optional sampling for quick runs
-    if args.sample_size is not None and args.sample_size < len(data):
+    if args.sample_size and args.sample_size < len(data):
         import random
         data = random.sample(data, args.sample_size)
-        print(f"Training on sample_size={len(data)} (of {len(load_data(data_path))})")
+        print(f"Sampled down to {len(data)} samples")
 
     X, y, encoders = preprocess_data(data)
+    print(f"Feature matrix: {X.shape}  |  unique items (classes): {len(np.unique(y))}")
 
-    # set training params
-    if args.fast:
-        iterations = args.iterations or 500  # Increase iterations for better training
-        early_stop = 50  # Allow more rounds before stopping early
-        lr = 0.1  # Slightly lower learning rate for stability
-    else:
-        iterations = args.iterations or 1000  # Higher iterations for thorough training
-        early_stop = 100  # Allow more patience for early stopping
-        lr = 0.05  # Lower learning rate for better convergence
+    iterations = args.iterations or (300 if args.fast else 500)
+    early_stop = 40 if args.fast else 80
+    lr = 0.1 if args.fast else 0.05
+    threads = args.threads or os.cpu_count() or 4
 
-    thread_count = args.threads or os.cpu_count() or 8  # Use more threads for faster training
+    print(f"Training: iterations={iterations}, lr={lr}, early_stop={early_stop}, threads={threads}, gpu={args.use_gpu}")
+    model = train_model(X, y,
+                        cat_feature_indices=encoders['cat_feature_indices'],
+                        iterations=iterations,
+                        learning_rate=lr,
+                        early_stopping_rounds=early_stop,
+                        thread_count=threads,
+                        use_gpu=args.use_gpu)
 
-    print(f"Training: iterations={iterations}, early_stop={early_stop}, threads={thread_count}, use_gpu={args.use_gpu}")
-    model = train_model(X, y, cat_feature_indices=encoders['cat_feature_indices'], iterations=iterations, learning_rate=lr, early_stopping_rounds=early_stop, thread_count=thread_count, use_gpu=args.use_gpu)
-
-    save_model(model, encoders, os.path.join('models', 'build_model.pkl'), y=y)
-    print("Model trained and saved to models/build_model.pkl")
+    os.makedirs(os.path.dirname(args.output), exist_ok=True)
+    save_model(model, encoders, args.output, y=y)
