@@ -29,10 +29,17 @@ from build_analyzer import BuildAnalyzer
 
 
 def _parse_ids(s: str):
-    """'1,29,46' -> [1, 29, 46]"""
+    """'1,29,46' -> [1, 29, 46]  (warns on non-numeric tokens)"""
     if not s:
         return []
-    return [int(x.strip()) for x in s.split(",") if x.strip().isdigit()]
+    result = []
+    for x in s.split(","):
+        x = x.strip()
+        if x.isdigit():
+            result.append(int(x))
+        elif x:
+            print(f"[warn] ignoring non-numeric item token: {x!r}", flush=True)
+    return result
 
 
 def _parse_teammates(s: str):

@@ -94,7 +94,7 @@ class BuildAnalyzer:
             row.extend(int(x or 0) for x in allies_items[i])
         for i in range(N_ENEMIES):
             row.extend(int(x or 0) for x in enemies_items[i])
-        row.append(float(my_time or 0) / 3600.0)
+        row.append(float(my_time or 0) / 3600.0)  # seconds → normalised hours
         return row
 
     # ------------------------------------------------------------------

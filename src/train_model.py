@@ -30,6 +30,11 @@ except Exception:
 # Constants
 # ---------------------------------------------------------------------------
 
+# Converts raw game-time seconds into a normalised float feature.
+# A typical Dota 2 match lasts ~40 minutes (2 400 s); using 3 600 s (1 hour)
+# keeps the value in [0, ~0.67] for most games and > 1.0 only for very long ones.
+TIME_NORMALIZATION_FACTOR = 3600.0
+
 N_ALLIES = 4
 N_ENEMIES = 5
 N_ITEM_SLOTS = 6  # per player
@@ -58,7 +63,7 @@ def _build_row(r):
     enemies_items = [_pad(raw_enemy_items[i] if i < len(raw_enemy_items) else [], N_ITEM_SLOTS)
                      for i in range(N_ENEMIES)]
 
-    time_val = float(r.get('time') or 0) / 3600.0
+    time_val = float(r.get('time') or 0) / TIME_NORMALIZATION_FACTOR
 
     row = [hero_id]
     row.extend(int(x or 0) for x in allies_heroes)
@@ -209,7 +214,7 @@ if __name__ == "__main__":
     X, y, encoders = preprocess_data(data)
     print(f"Feature matrix: {X.shape}  |  unique items (classes): {len(np.unique(y))}")
 
-    iterations = args.iterations or (300 if args.fast else 800)
+    iterations = args.iterations or (300 if args.fast else 500)
     early_stop = 40 if args.fast else 80
     lr = 0.1 if args.fast else 0.05
     threads = args.threads or os.cpu_count() or 4
